@@ -28,6 +28,18 @@ def setup_logging(config):
     with open(os.path.join(work_dir, 'config.json'), 'w') as f:
         f.write(json.dumps(config.to_dict(), indent=4))
 
+def format_config_error(error, script_name, example_args):
+    """
+    Build a consistent error message for configuration argument errors.
+    Returns a formatted string with error details and usage help.
+    """
+    lines = [
+        f"Error: Invalid configuration argument: {error}",
+        f"Usage: python {script_name} --section.key=value ...",
+        f"Example: python {script_name} {example_args}"
+    ]
+    return "\n".join(lines)
+
 class CfgNode:
     """ a lightweight configuration class inspired by yacs """
     # TODO: convert to subclass from a dict like in yacs?
@@ -72,32 +84,30 @@ class CfgNode:
         for arg in args:
 
             keyval = arg.split('=')
-            assert len(keyval) == 2, "expecting each override arg to be of form --arg=value, got %s" % arg
-            key, val = keyval # unpack
+            if len(keyval) != 2:
+                raise ValueError(f"Command line argument '{arg}' is not in the expected format --arg=value")
+            key, val = keyval
 
-            # first translate val into a python object
-            try:
-                val = literal_eval(val)
-                """
-                need some explanation here.
-                - if val is simply a string, literal_eval will throw a ValueError
-                - if val represents a thing (like an 3, 3.14, [1,2,3], False, None, etc.) it will get created
-                """
-            except ValueError:
-                pass
-
-            # find the appropriate object to insert the attribute into
-            assert key[:2] == '--'
-            key = key[2:] # strip the '--'
+            if not key.startswith('--'):
+                raise ValueError(f"Command line argument '{arg}' does not start with '--'")
+            key = key[2:]
             keys = key.split('.')
+
             obj = self
-            for k in keys[:-1]:
+            for i, k in enumerate(keys[:-1]):
+                if not hasattr(obj, k):
+                    full_path = '.'.join(keys[:i+1])
+                    raise ValueError(f"Nested config attribute '{full_path}' does not exist in the config")
                 obj = getattr(obj, k)
             leaf_key = keys[-1]
 
-            # ensure that this attribute exists
-            assert hasattr(obj, leaf_key), f"{key} is not an attribute that exists in the config"
+            if not hasattr(obj, leaf_key):
+                raise ValueError(f"Config attribute '{key}' does not exist in the config")
 
-            # overwrite the attribute
+            try:
+                val = literal_eval(val)
+            except (ValueError, SyntaxError):
+                pass
+
             print("command line overwriting config attribute %s with %s" % (key, val))
             setattr(obj, leaf_key, val)
