@@ -286,6 +286,9 @@ class GPT(nn.Module):
         the sequence max_new_tokens times, feeding the predictions back into the model each time.
         Most likely you'll want to make sure to be in model.eval() mode of operation for this.
         """
+        from mingpt.utils import validate_generation_params
+        vocab_size = self.lm_head.out_features
+        validate_generation_params(temperature, top_k, vocab_size)
         for _ in range(max_new_tokens):
             # if the sequence context is growing too long we must crop it at block_size
             idx_cond = idx if idx.size(1) <= self.block_size else idx[:, -self.block_size:]

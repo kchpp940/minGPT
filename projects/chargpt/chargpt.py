@@ -11,7 +11,7 @@ from torch.utils.data.dataloader import DataLoader
 
 from mingpt.model import GPT
 from mingpt.trainer import Trainer
-from mingpt.utils import set_seed, setup_logging, CfgNode as CN
+from mingpt.utils import set_seed, setup_logging, CfgNode as CN, validate_generation_params
 
 # -----------------------------------------------------------------------------
 
@@ -34,6 +34,12 @@ def get_config():
     # trainer
     C.trainer = Trainer.get_default_config()
     C.trainer.learning_rate = 5e-4 # the model we're using is so small that we can go a bit faster
+
+    # generation
+    C.generation = CN()
+    C.generation.temperature = 1.0
+    C.generation.top_k = 10
+    C.generation.max_new_tokens = 500
 
     return C
 
@@ -104,6 +110,14 @@ if __name__ == '__main__':
     # construct the trainer object
     trainer = Trainer(config.trainer, model, train_dataset)
 
+    # Validate generation parameters before training starts
+    gen_config = config.generation
+    validate_generation_params(
+        temperature=gen_config.temperature,
+        top_k=gen_config.top_k,
+        vocab_size=config.model.vocab_size
+    )
+
     # iteration callback
     def batch_end_callback(trainer):
 
@@ -117,7 +131,7 @@ if __name__ == '__main__':
                 # sample from the model...
                 context = "O God, O God!"
                 x = torch.tensor([train_dataset.stoi[s] for s in context], dtype=torch.long)[None,...].to(trainer.device)
-                y = model.generate(x, 500, temperature=1.0, do_sample=True, top_k=10)[0]
+                y = model.generate(x, gen_config.max_new_tokens, temperature=gen_config.temperature, do_sample=True, top_k=gen_config.top_k)[0]
                 completion = ''.join([train_dataset.itos[int(i)] for i in y])
                 print(completion)
             # save the latest model
