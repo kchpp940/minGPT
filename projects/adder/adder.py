@@ -12,7 +12,7 @@ from torch.utils.data.dataloader import DataLoader
 
 from mingpt.model import GPT
 from mingpt.trainer import Trainer
-from mingpt.utils import set_seed, setup_logging, CfgNode as CN, load_config
+from mingpt.utils import set_seed, setup_logging, CfgNode as CN
 
 # -----------------------------------------------------------------------------
 
@@ -35,6 +35,9 @@ def get_config():
     # trainer
     C.trainer = Trainer.get_default_config()
     C.trainer.learning_rate = 5e-4 # the model we're using is so small that we can go a bit faster
+    C.trainer.max_iters = 2000
+    C.trainer.resume_from = None
+    C.trainer.ckpt_path = None
 
     return C
 
@@ -122,7 +125,10 @@ class AdditionDataset(Dataset):
 
 if __name__ == '__main__':
 
-    config = load_config(get_config, sys.argv[1:])
+    # get default config and overrides from the command line, if any
+    config = get_config()
+    config.merge_from_args(sys.argv[1:])
+    print(config)
     setup_logging(config)
     set_seed(config.system.seed)
 
@@ -136,6 +142,7 @@ if __name__ == '__main__':
     model = GPT(config.model)
 
     # construct the trainer object
+    config.trainer.ckpt_path = os.path.join(config.system.work_dir, "model.pt")
     trainer = Trainer(config.trainer, model, train_dataset)
 
     # helper function for the evaluation of a model
@@ -174,10 +181,7 @@ if __name__ == '__main__':
         return rt.sum()
 
     # iteration callback
-    top_score = 0
     def batch_end_callback(trainer):
-        global top_score
-
         if trainer.iter_num % 10 == 0:
             print(f"iter_dt {trainer.iter_dt * 1000:.2f}ms; iter {trainer.iter_num}: train loss {trainer.loss.item():.5f}")
 
@@ -190,11 +194,10 @@ if __name__ == '__main__':
                 test_score  = eval_split(trainer, 'test',  max_batches=None)
             score = train_score + test_score
             # save the model if this is the best score we've seen so far
-            if score > top_score:
-                top_score = score
+            if trainer.best_val_metric is None or score > trainer.best_val_metric:
+                trainer.best_val_metric = score
                 print(f"saving model with new top score of {score}")
-                ckpt_path = os.path.join(config.system.work_dir, "model.pt")
-                torch.save(model.state_dict(), ckpt_path)
+                trainer.save_checkpoint()
             # revert model to training mode
             model.train()
 
