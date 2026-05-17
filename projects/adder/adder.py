@@ -12,7 +12,7 @@ from torch.utils.data.dataloader import DataLoader
 
 from mingpt.model import GPT
 from mingpt.trainer import Trainer
-from mingpt.utils import set_seed, setup_logging, CfgNode as CN
+from mingpt.utils import set_seed, setup_logging, CfgNode as CN, load_config
 
 # -----------------------------------------------------------------------------
 
@@ -122,10 +122,7 @@ class AdditionDataset(Dataset):
 
 if __name__ == '__main__':
 
-    # get default config and overrides from the command line, if any
-    config = get_config()
-    config.merge_from_args(sys.argv[1:])
-    print(config)
+    config = load_config(get_config, sys.argv[1:])
     setup_logging(config)
     set_seed(config.system.seed)
 

@@ -11,7 +11,7 @@ from torch.utils.data.dataloader import DataLoader
 
 from mingpt.model import GPT
 from mingpt.trainer import Trainer
-from mingpt.utils import set_seed, setup_logging, CfgNode as CN
+from mingpt.utils import set_seed, setup_logging, CfgNode as CN, load_config
 
 # -----------------------------------------------------------------------------
 
@@ -33,13 +33,7 @@ def get_config():
 
     # trainer
     C.trainer = Trainer.get_default_config()
-    C.trainer.learning_rate = 5e-4
-
-    # generation
-    C.generation = CN()
-    C.generation.top_k = None
-    C.generation.top_p = None
-    C.generation.temperature = 1.0
+    C.trainer.learning_rate = 5e-4 # the model we're using is so small that we can go a bit faster
 
     return C
 
@@ -91,10 +85,7 @@ class CharDataset(Dataset):
 
 if __name__ == '__main__':
 
-    # get default config and overrides from the command line, if any
-    config = get_config()
-    config.merge_from_args(sys.argv[1:])
-    print(config)
+    config = load_config(get_config, sys.argv[1:])
     setup_logging(config)
     set_seed(config.system.seed)
 
@@ -117,12 +108,13 @@ if __name__ == '__main__':
             print(f"iter_dt {trainer.iter_dt * 1000:.2f}ms; iter {trainer.iter_num}: train loss {trainer.loss.item():.5f}")
 
         if trainer.iter_num % 500 == 0:
+            # evaluate both the train and test score
             model.eval()
             with torch.no_grad():
+                # sample from the model...
                 context = "O God, O God!"
                 x = torch.tensor([train_dataset.stoi[s] for s in context], dtype=torch.long)[None,...].to(trainer.device)
-                y = model.generate(x, 500, temperature=config.generation.temperature, do_sample=True,
-                                   top_k=config.generation.top_k, top_p=config.generation.top_p)[0]
+                y = model.generate(x, 500, temperature=1.0, do_sample=True, top_k=10)[0]
                 completion = ''.join([train_dataset.itos[int(i)] for i in y])
                 print(completion)
             # save the latest model
