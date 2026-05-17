@@ -5,10 +5,33 @@ so nothing in this file really has anything to do with GPT specifically.
 
 import time
 from collections import defaultdict
+from dataclasses import dataclass
 
 import torch
 from torch.utils.data.dataloader import DataLoader
 from mingpt.utils import CfgNode as CN
+
+
+@dataclass
+class DataLoaderConfig:
+    num_workers: int
+    pin_memory: bool
+    use_cuda: bool
+
+
+def resolve_device(device: str) -> str:
+    if device == 'auto':
+        return 'cuda' if torch.cuda.is_available() else 'cpu'
+    return device
+
+
+def get_dataloader_config(device: str, num_workers: int | None = None) -> DataLoaderConfig:
+    use_cuda = device.startswith('cuda')
+    if num_workers is None:
+        num_workers = 4 if use_cuda else 0
+    pin_memory = use_cuda
+    return DataLoaderConfig(num_workers=num_workers, pin_memory=pin_memory, use_cuda=use_cuda)
+
 
 class Trainer:
 
@@ -18,7 +41,7 @@ class Trainer:
         # device to train on
         C.device = 'auto'
         # dataloder parameters
-        C.num_workers = 4
+        C.num_workers = None  # None = auto-detect based on device
         # optimizer parameters
         C.max_iters = None
         C.batch_size = 64
@@ -36,12 +59,19 @@ class Trainer:
         self.callbacks = defaultdict(list)
 
         # determine the device we'll train on
-        if config.device == 'auto':
-            self.device = 'cuda' if torch.cuda.is_available() else 'cpu'
-        else:
-            self.device = config.device
+        self.device = resolve_device(config.device)
         self.model = self.model.to(self.device)
         print("running on device", self.device)
+
+        # validate dataset
+        if len(train_dataset) == 0:
+            raise ValueError("Training dataset is empty. Please provide a non-empty dataset for training.")
+
+        # determine dataloader parameters based on device
+        dl_config = get_dataloader_config(self.device, config.num_workers)
+        self.num_workers = dl_config.num_workers
+        self.pin_memory = dl_config.pin_memory
+        self.use_cuda = dl_config.use_cuda
 
         # variables that will be assigned to trainer class later for logging and etc
         self.iter_num = 0
@@ -65,13 +95,14 @@ class Trainer:
         self.optimizer = model.configure_optimizers(config)
 
         # setup the dataloader
+        dl_config = get_dataloader_config(self.device, config.num_workers)
         train_loader = DataLoader(
             self.train_dataset,
             sampler=torch.utils.data.RandomSampler(self.train_dataset, replacement=True, num_samples=int(1e10)),
             shuffle=False,
-            pin_memory=True,
+            pin_memory=dl_config.pin_memory,
             batch_size=config.batch_size,
-            num_workers=config.num_workers,
+            num_workers=dl_config.num_workers,
         )
 
         model.train()

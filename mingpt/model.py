@@ -190,24 +190,25 @@ class GPT(nn.Module):
 
         # init a huggingface/transformers model
         model_hf = GPT2LMHeadModel.from_pretrained(model_type)
+        sd_hf = model_hf.state_dict()
 
-        hf_params = dict(model_hf.named_parameters())
-
+        # copy while ensuring all of the parameters are aligned and match in names and shapes
+        keys = [k for k in sd_hf if not k.endswith('attn.masked_bias')] # ignore these
         transposed = ['attn.c_attn.weight', 'attn.c_proj.weight', 'mlp.c_fc.weight', 'mlp.c_proj.weight']
-        tied_params = {'lm_head.weight': 'transformer.wte.weight'}
-
-        for k, _ in model.named_parameters():
-            hf_key = tied_params.get(k, k)
-            assert hf_key in hf_params, f"Parameter {k} (mapped to HF {hf_key}) not found in HF model parameters"
+        # basically the openai checkpoints use a "Conv1D" module, but we only want to use a vanilla nn.Linear.
+        # this means that we have to transpose these weights when we import them
+        assert len(keys) == len(sd)
+        for k in keys:
             if any(k.endswith(w) for w in transposed):
-                expected_shape = hf_params[hf_key].shape[::-1]
-                assert expected_shape == sd[k].shape, f"Shape mismatch for {k}: HF {hf_key} transposed {expected_shape} vs minGPT {sd[k].shape}"
+                # special treatment for the Conv1D weights we need to transpose
+                assert sd_hf[k].shape[::-1] == sd[k].shape
                 with torch.no_grad():
-                    sd[k].copy_(hf_params[hf_key].t())
+                    sd[k].copy_(sd_hf[k].t())
             else:
-                assert hf_params[hf_key].shape == sd[k].shape, f"Shape mismatch for {k}: HF {hf_key} {hf_params[hf_key].shape} vs minGPT {sd[k].shape}"
+                # vanilla copy over the other parameters
+                assert sd_hf[k].shape == sd[k].shape
                 with torch.no_grad():
-                    sd[k].copy_(hf_params[hf_key])
+                    sd[k].copy_(sd_hf[k])
 
         return model
 
