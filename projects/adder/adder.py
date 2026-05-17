@@ -12,7 +12,7 @@ from torch.utils.data.dataloader import DataLoader
 
 from mingpt.model import GPT
 from mingpt.trainer import Trainer
-from mingpt.utils import set_seed, setup_logging, CfgNode as CN, format_config_error
+from mingpt.utils import set_seed, setup_logging, CfgNode as CN
 
 # -----------------------------------------------------------------------------
 
@@ -124,11 +124,7 @@ if __name__ == '__main__':
 
     # get default config and overrides from the command line, if any
     config = get_config()
-    try:
-        config.merge_from_args(sys.argv[1:])
-    except ValueError as e:
-        print(format_config_error(e, "adder.py", "--trainer.batch_size=64 --data.ndigit=3"))
-        sys.exit(1)
+    config.merge_from_args(sys.argv[1:])
     print(config)
     setup_logging(config)
     set_seed(config.system.seed)
