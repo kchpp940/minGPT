@@ -89,7 +89,6 @@ class Trainer:
 
             # reset accumulators for this iteration
             micro_step_count = 0
-            total_weight = 0.0
             self.loss = 0.0
 
             # accumulate gradients over up to grad_accum_steps micro-batches
@@ -112,28 +111,16 @@ class Trainer:
                 # forward the model
                 logits, loss = model(x, y)
 
-                # determine the weight for this micro-batch:
-                # - if y contains -1 (ignore_index), use number of valid tokens
-                # - otherwise fall back to batch size (number of samples)
-                if torch.is_floating_point(y):
-                    weight = torch.tensor(x.size(0), dtype=torch.float32, device=self.device)
-                else:
-                    valid_tokens = (y != -1).sum()
-                    if valid_tokens > 0:
-                        weight = valid_tokens.float()
-                    else:
-                        weight = torch.tensor(x.size(0), dtype=torch.float32, device=self.device)
-
-                # scale loss by weight to convert from mean to sum
-                # this ensures proper weighting when micro-batches have different sizes
-                loss = loss * weight
+                # scale loss by gradient accumulation steps for mathematical equivalence
+                # with a single large batch. Always divide by grad_accum_steps
+                # regardless of actual micro_step_count to maintain correct gradient scaling.
+                loss = loss / grad_accum_steps
 
                 # backprop
                 loss.backward()
 
                 # accumulate unscaled loss for logging
-                self.loss += loss.detach()
-                total_weight += weight.item()
+                self.loss += loss.detach() * grad_accum_steps
                 micro_step_count += 1
 
             # if no batches were processed, try to restart the iterator
@@ -141,15 +128,8 @@ class Trainer:
                 data_iter = iter(train_loader)
                 continue
 
-            # scale gradients by total weight for mathematical equivalence
-            # with a single large batch
-            if total_weight > 0:
-                for param in model.parameters():
-                    if param.grad is not None:
-                        param.grad /= total_weight
-
-            # average loss over total weight for logging
-            self.loss = self.loss / total_weight
+            # average loss over actual micro-steps for logging
+            self.loss = self.loss / micro_step_count
 
             # clip gradients and update parameters
             torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_norm_clip)

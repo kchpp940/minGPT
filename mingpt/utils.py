@@ -8,6 +8,19 @@ from ast import literal_eval
 import numpy as np
 import torch
 
+
+def validate_sampling_params(temperature, top_k, top_p, vocab_size=None):
+    if temperature <= 0:
+        raise ValueError(f"temperature must be positive, got {temperature}")
+    if top_k is not None:
+        if not isinstance(top_k, int) or top_k <= 0:
+            raise ValueError(f"top_k must be a positive integer, got {top_k}")
+        if vocab_size is not None and top_k > vocab_size:
+            raise ValueError(f"top_k ({top_k}) exceeds vocabulary size ({vocab_size})")
+    if top_p is not None:
+        if top_p <= 0 or top_p > 1.0:
+            raise ValueError(f"top_p must be in (0, 1], got {top_p}")
+
 # -----------------------------------------------------------------------------
 
 def set_seed(seed):
