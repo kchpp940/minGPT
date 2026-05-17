@@ -16,20 +16,6 @@ def set_seed(seed):
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
 
-def validate_generation_params(temperature, top_k=None, vocab_size=None):
-    """
-    Validate generation sampling parameters.
-    Raises ValueError with descriptive message if any parameter is invalid.
-    This is the single source of truth for generation parameter validation.
-    """
-    if temperature <= 0:
-        raise ValueError(f"temperature must be a positive number, got {temperature}")
-    if top_k is not None:
-        if top_k <= 0:
-            raise ValueError(f"top_k must be a positive integer, got {top_k}")
-        if vocab_size is not None and top_k > vocab_size:
-            raise ValueError(f"top_k ({top_k}) exceeds vocabulary size ({vocab_size})")
-
 def setup_logging(config):
     """ monotonous bookkeeping """
     work_dir = config.system.work_dir
