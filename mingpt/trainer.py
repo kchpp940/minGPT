@@ -3,15 +3,11 @@ Simple training loop; Boilerplate that could apply to any arbitrary neural netwo
 so nothing in this file really has anything to do with GPT specifically.
 """
 
-import os
-import random
 import time
 from collections import defaultdict
 
-import numpy as np
 import torch
 from torch.utils.data.dataloader import DataLoader
-from torch.utils.data.sampler import RandomSampler
 from mingpt.utils import CfgNode as CN
 
 class Trainer:
@@ -31,9 +27,6 @@ class Trainer:
         C.weight_decay = 0.1 # only applied on matmul weights
         C.grad_norm_clip = 1.0
         C.gradient_accumulation_steps = 1
-        # checkpoint
-        C.resume_from = None
-        C.ckpt_path = None
         return C
 
     def __init__(self, config, model, train_dataset):
@@ -59,9 +52,6 @@ class Trainer:
         self.iter_num = 0
         self.iter_time = 0.0
         self.iter_dt = 0.0
-        self.best_val_metric = None
-        # initial RNG state at the start of training (saved in checkpoint for correct resumption)
-        self._initial_rng_state = None
 
     def add_callback(self, onevent: str, callback):
         self.callbacks[onevent].append(callback)
@@ -73,107 +63,29 @@ class Trainer:
         for callback in self.callbacks.get(onevent, []):
             callback(self)
 
-    def save_checkpoint(self, ckpt_path=None):
-        if self._initial_rng_state is None:
-            raise RuntimeError("save_checkpoint() called before training started. Call run() first.")
-        if ckpt_path is None:
-            ckpt_path = self.config.ckpt_path
-        if ckpt_path is None:
-            raise ValueError("ckpt_path must be provided either as argument or in config.ckpt_path")
-        checkpoint = {
-            'model_state_dict': self.model.state_dict(),
-            'optimizer_state_dict': self.optimizer.state_dict(),
-            'iter_num': self.iter_num,
-            'best_val_metric': self.best_val_metric,
-            'initial_rng_state': self._initial_rng_state,
-        }
-        os.makedirs(os.path.dirname(ckpt_path), exist_ok=True)
-        torch.save(checkpoint, ckpt_path)
-
-    def load_checkpoint(self, ckpt_path):
-        checkpoint = torch.load(ckpt_path, map_location=self.device, weights_only=False)
-        self.model.load_state_dict(checkpoint['model_state_dict'])
-        if self.optimizer is not None:
-            self.optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
-        self.iter_num = checkpoint['iter_num']
-        self.best_val_metric = checkpoint.get('best_val_metric', None)
-        self._initial_rng_state = checkpoint.get('initial_rng_state', None)
-        return checkpoint
-
-    def _get_rng_state(self):
-        return {
-            'python': random.getstate(),
-            'numpy': np.random.get_state(),
-            'torch': torch.get_rng_state(),
-            'torch_cuda': torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
-        }
-
-    def _set_rng_state(self, state):
-        if 'python' in state:
-            random.setstate(state['python'])
-        if 'numpy' in state:
-            np.random.set_state(state['numpy'])
-        if 'torch' in state:
-            torch.set_rng_state(state['torch'])
-        if 'torch_cuda' in state and state['torch_cuda'] is not None and torch.cuda.is_available():
-            torch.cuda.set_rng_state_all(state['torch_cuda'])
-
-    def _build_train_loader(self):
-        sampler = RandomSampler(self.train_dataset, replacement=True, num_samples=int(1e10))
-        return DataLoader(
-            self.train_dataset,
-            sampler=sampler,
-            shuffle=False,
-            pin_memory=True,
-            batch_size=self.config.batch_size,
-            num_workers=self.config.num_workers,
-        )
-
     def run(self):
         model, config = self.model, self.config
 
         # setup the optimizer
         self.optimizer = model.configure_optimizers(config)
 
-        # resume from checkpoint if specified
-        start_iter = 0
-        if config.resume_from is not None and os.path.exists(config.resume_from):
-            print(f"resuming from checkpoint: {config.resume_from}")
-            self.load_checkpoint(config.resume_from)
-            start_iter = self.iter_num
-            print(f"resumed from iter {start_iter}")
-
-        # capture initial RNG state BEFORE creating the DataLoader
-        # if resuming, use the saved initial state; otherwise, capture current state
-        if self._initial_rng_state is not None:
-            self._set_rng_state(self._initial_rng_state)
-        else:
-            self._initial_rng_state = self._get_rng_state()
-
-        # now build the DataLoader with the correct initial RNG state
-        train_loader = self._build_train_loader()
-        data_iter = iter(train_loader)
+        # setup the dataloader
+        train_loader = DataLoader(
+            self.train_dataset,
+            sampler=torch.utils.data.RandomSampler(self.train_dataset, replacement=True, num_samples=int(1e10)),
+            shuffle=False,
+            pin_memory=True,
+            batch_size=config.batch_size,
+            num_workers=config.num_workers,
+        )
 
         model.train()
         self.iter_num = 0
         self.iter_time = time.time()
+        data_iter = iter(train_loader)
         grad_accum_steps = config.gradient_accumulation_steps
 
         while True:
-
-            # skip batches until we reach start_iter
-            if self.iter_num < start_iter:
-                for _ in range(grad_accum_steps):
-                    try:
-                        next(data_iter)
-                    except StopIteration:
-                        data_iter = iter(train_loader)
-                        try:
-                            next(data_iter)
-                        except StopIteration:
-                            break
-                self.iter_num += 1
-                continue
 
             # reset accumulators for this iteration
             micro_step_count = 0

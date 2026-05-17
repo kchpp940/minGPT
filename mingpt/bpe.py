@@ -213,6 +213,61 @@ class Encoder:
         text = tokens_bytes.decode('utf-8', errors='replace')
         return text
 
+    def encode_batch(self, texts, padding=True, max_length=None, pad_token_id=None):
+        """
+        Encode a batch of texts.
+        Returns a dict with:
+        - input_ids: list of list of ints (padded if padding=True)
+        - attention_mask: list of list of ints (only if padding=True)
+        - lengths: list of ints, actual lengths after truncation
+        """
+        if not isinstance(texts, list):
+            raise TypeError(f"Expected list of strings, got {type(texts)}")
+        for i, text in enumerate(texts):
+            if not isinstance(text, str):
+                raise TypeError(f"Expected string at index {i}, got {type(text)}")
+        if len(texts) == 0:
+            raise ValueError("Empty list of texts is not allowed")
+
+        if padding and pad_token_id is None:
+            raise ValueError("pad_token_id must be specified when padding=True")
+
+        idx_list = [self.encode(text) for text in texts]
+        raw_lengths = [len(ids) for ids in idx_list]
+
+        if padding:
+            if max_length is None:
+                max_length = max(raw_lengths)
+            padded_ids = []
+            attention_masks = []
+            adjusted_lengths = []
+            for ids, length in zip(idx_list, raw_lengths):
+                if length > max_length:
+                    ids = ids[:max_length]
+                    length = max_length
+                adjusted_lengths.append(length)
+                pad_len = max_length - length
+                padded_ids.append(ids + [pad_token_id] * pad_len)
+                attention_masks.append([1] * length + [0] * pad_len)
+            return {
+                'input_ids': padded_ids,
+                'attention_mask': attention_masks,
+                'lengths': adjusted_lengths
+            }
+        else:
+            if len(set(raw_lengths)) != 1:
+                first_len = raw_lengths[0]
+                mismatched = [(i, l) for i, l in enumerate(raw_lengths) if l != first_len]
+                mismatched_str = ', '.join(f'index {i}: {l} tokens' for i, l in mismatched)
+                raise ValueError(
+                    f"padding=False requires all sequences to have the same length. "
+                    f"First sequence has {first_len} tokens, but found mismatched: {mismatched_str}"
+                )
+            return {
+                'input_ids': idx_list,
+                'lengths': raw_lengths
+            }
+
 def get_file(local_file, remote_file):
     """ downloads remote_file to local_file if necessary """
     if not os.path.isfile(local_file):
@@ -257,26 +312,37 @@ def get_encoder():
 class BPETokenizer:
     """ PyTorch-aware class that wraps the Encoder above """
 
-    def __init__(self):
+    def __init__(self, pad_token_id=None):
         self.encoder = get_encoder()
+        self.eos_token_id = self.encoder.encoder['<|endoftext|>']
+        self.pad_token_id = pad_token_id
 
     def __call__(self, text, return_tensors='pt'):
-        # PyTorch only; here because we want to match huggingface/transformers interface
         assert return_tensors == 'pt'
-        # single string input for now, in the future potentially a list of strings
         assert isinstance(text, str)
-        # encode and create a "batch dimension" of 1
         idx = [self.encoder.encode(text)]
-        # wrap into PyTorch tensor
         out = torch.tensor(idx, dtype=torch.long)
         return out
 
+    def encode_batch(self, texts, padding=True, max_length=None, pad_token_id=None):
+        pad_id = pad_token_id if pad_token_id is not None else self.pad_token_id
+        result = self.encoder.encode_batch(
+            texts, padding=padding, max_length=max_length, pad_token_id=pad_id
+        )
+        result['input_ids'] = torch.tensor(result['input_ids'], dtype=torch.long)
+        result['lengths'] = torch.tensor(result['lengths'], dtype=torch.long)
+        if 'attention_mask' in result:
+            result['attention_mask'] = torch.tensor(result['attention_mask'], dtype=torch.long)
+        return result
+
     def decode(self, idx):
-        # ensure a simple 1D tensor for now
-        assert idx.ndim == 1
-        # decode indices to text
-        text = self.encoder.decode(idx.tolist())
-        return text
+        if idx.ndim == 1:
+            text = self.encoder.decode(idx.tolist())
+            return text
+        elif idx.ndim == 2:
+            return [self.encoder.decode(seq.tolist()) for seq in idx]
+        else:
+            raise ValueError(f"Expected 1D or 2D tensor, got {idx.ndim}D")
 
 
 if __name__ == '__main__':

@@ -34,8 +34,6 @@ def get_config():
     # trainer
     C.trainer = Trainer.get_default_config()
     C.trainer.learning_rate = 5e-4 # the model we're using is so small that we can go a bit faster
-    C.trainer.resume_from = None
-    C.trainer.ckpt_path = None
 
     return C
 
@@ -104,7 +102,6 @@ if __name__ == '__main__':
     model = GPT(config.model)
 
     # construct the trainer object
-    config.trainer.ckpt_path = os.path.join(config.system.work_dir, "model.pt")
     trainer = Trainer(config.trainer, model, train_dataset)
 
     # iteration callback
@@ -125,7 +122,8 @@ if __name__ == '__main__':
                 print(completion)
             # save the latest model
             print("saving model")
-            trainer.save_checkpoint()
+            ckpt_path = os.path.join(config.system.work_dir, "model.pt")
+            torch.save(model.state_dict(), ckpt_path)
             # revert model to training mode
             model.train()
 
