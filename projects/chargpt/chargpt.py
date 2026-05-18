@@ -12,7 +12,6 @@ from torch.utils.data.dataloader import DataLoader
 from mingpt.model import GPT
 from mingpt.trainer import Trainer
 from mingpt.utils import set_seed, setup_logging, CfgNode as CN
-from mingpt.config import load_config, ConfigError, format_config_error
 
 # -----------------------------------------------------------------------------
 
@@ -86,12 +85,9 @@ class CharDataset(Dataset):
 
 if __name__ == '__main__':
 
-    try:
-        config = load_config(get_config, cli_args=sys.argv[1:])
-    except ConfigError as e:
-        print(format_config_error(e), file=sys.stderr)
-        sys.exit(1)
-
+    # get default config and overrides from the command line, if any
+    config = get_config()
+    config.merge_from_args(sys.argv[1:])
     print(config)
     setup_logging(config)
     set_seed(config.system.seed)
