@@ -1,102 +1,108 @@
-"""
-Shared experiment helpers for minGPT projects.
-
-Provides unified configuration loading, setup, path utilities,
-and model/trainer creation to avoid duplication across projects.
-"""
 
 import os
 import sys
-from typing import Tuple
+import json
+import time
+import glob
 
-from mingpt.model import GPT
-from mingpt.trainer import Trainer
-from mingpt.utils import set_seed, setup_logging, CfgNode as CN
+from mingpt.utils import set_seed, setup_logging
 
 
-def build_config(
-    work_dir: str,
-    data_config: CN,
-    model_type: str = 'gpt-mini',
-    learning_rate: float = 5e-4,
-    seed: int = 3407,
-) -> CN:
+class RunPaths:
     """
-    Build a complete experiment configuration with common defaults.
+    Encapsulates all artifact paths for an experiment run.
+    Projects use this object's properties/methods to get paths without
+    knowing directory structure or file naming conventions.
+    """
+
+    def __init__(self, run_dir, run_id):
+        self.run_dir = run_dir
+        self.run_id = run_id
+        self.checkpoints_dir = os.path.join(run_dir, 'checkpoints')
+        self.logs_dir = os.path.join(run_dir, 'logs')
+        self.samples_dir = os.path.join(run_dir, 'samples')
+        self.model_ckpt = os.path.join(self.checkpoints_dir, 'model.pt')
+        self.config_file = os.path.join(run_dir, 'config.json')
+        self.args_file = os.path.join(run_dir, 'args.txt')
+        self.log_file = os.path.join(self.logs_dir, 'train.log')
+
+    def sample_file(self, iter_num=None, suffix=None):
+        """
+        Get path for a sample file.
+
+        Args:
+            iter_num: Optional iteration number for naming
+            suffix: Optional suffix for the filename
+
+        Returns:
+            str: Full path to the sample file
+        """
+        name_parts = ['sample']
+        if iter_num is not None:
+            name_parts.append(f'iter_{iter_num:06d}')
+        if suffix is not None:
+            name_parts.append(suffix)
+        filename = '_'.join(name_parts) + '.txt'
+        return os.path.join(self.samples_dir, filename)
+
+    def checkpoint_file(self, name='model'):
+        """
+        Get path for a checkpoint file.
+
+        Args:
+            name: Checkpoint name (default: 'model')
+
+        Returns:
+            str: Full path to the checkpoint file
+        """
+        return os.path.join(self.checkpoints_dir, f'{name}.pt')
+
+
+def _create_unique_run_dir(base_dir, project_name):
+    timestamp = time.strftime('%Y%m%d_%H%M%S')
+    existing_runs = sorted(glob.glob(os.path.join(base_dir, project_name, 'run_*')))
+    next_id = len(existing_runs) + 1
+    run_id = f'run_{next_id:04d}_{timestamp}'
+    run_dir = os.path.join(base_dir, project_name, run_id)
+
+    run_paths = RunPaths(run_dir, run_id)
+    os.makedirs(run_paths.checkpoints_dir, exist_ok=False)
+    os.makedirs(run_paths.logs_dir, exist_ok=False)
+    os.makedirs(run_paths.samples_dir, exist_ok=False)
+
+    return run_paths
+
+
+def _save_snapshot(run_paths, config):
+    with open(run_paths.args_file, 'w') as f:
+        f.write(' '.join(sys.argv))
+    with open(run_paths.config_file, 'w') as f:
+        f.write(json.dumps(config.to_dict(), indent=4))
+
+
+def setup_experiment(get_config_fn, project_name=None):
+    """
+    Unified experiment entry point:
+    1. Calls get_config_fn() to get default config
+    2. Merges command line args into config
+    3. Creates unique run directory with checkpoints/logs/samples
+    4. Saves config snapshot (post-merge)
+    5. Configures Python logging to logs_dir
+    6. Sets random seed
 
     Args:
-        work_dir: Directory for checkpoints and logs
-        data_config: Dataset-specific configuration node
-        model_type: GPT model size variant (gpt-nano, gpt-mini, etc.)
-        learning_rate: Optimizer learning rate
-        seed: Random seed for reproducibility
+        get_config_fn: Callable that returns a CfgNode with default config
+        project_name: Optional project name, defaults to config.system.project
 
     Returns:
-        Complete CfgNode with system/data/model/trainer sections
+        tuple: (config, RunPaths)
     """
-    C = CN()
-
-    C.system = CN()
-    C.system.seed = seed
-    C.system.work_dir = work_dir
-
-    C.data = data_config
-
-    C.model = GPT.get_default_config()
-    C.model.model_type = model_type
-
-    C.trainer = Trainer.get_default_config()
-    C.trainer.learning_rate = learning_rate
-
-    return C
-
-
-def setup(config: CN) -> None:
-    """
-    Run standard experiment setup: merge CLI args, print config,
-    setup logging, and set random seed.
-
-    Args:
-        config: Configuration node to update and use
-    """
+    config = get_config_fn()
     config.merge_from_args(sys.argv[1:])
-    print(config)
-    setup_logging(config)
+    project = project_name if project_name is not None else config.system.project
+    run_paths = _create_unique_run_dir(config.system.work_dir, project)
+    _save_snapshot(run_paths, config)
+    setup_logging(run_paths.logs_dir)
     set_seed(config.system.seed)
-
-
-def work_path(config: CN, *parts: str) -> str:
-    """
-    Build a path inside the work directory.
-
-    Args:
-        config: Configuration node with system.work_dir
-        *parts: Additional path components
-
-    Returns:
-        Joined path inside the work directory
-    """
-    return os.path.join(config.system.work_dir, *parts)
-
-
-def create_model_and_trainer(
-    config: CN,
-    train_dataset,
-    test_dataset = None,
-) -> Tuple[GPT, Trainer]:
-    """
-    Create model and trainer instances from config and datasets.
-
-    Args:
-        config: Complete experiment configuration
-        train_dataset: Training dataset (must implement get_vocab_size and get_block_size)
-        test_dataset: Optional test dataset (not used directly, but accepted for API symmetry)
-
-    Returns:
-        Tuple of (model, trainer) instances
-    """
-    config.model.vocab_size = train_dataset.get_vocab_size()
-    config.model.block_size = train_dataset.get_block_size()
-    model = GPT(config.model)
-    trainer = Trainer(config.trainer, model, train_dataset)
-    return model, trainer
+    print(f"Experiment run: {run_paths.run_id}")
+    return config, run_paths

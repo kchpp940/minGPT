@@ -2,24 +2,39 @@
 Trains a character-level language model.
 """
 
-import os
-
 import torch
 from torch.utils.data import Dataset
 from torch.utils.data.dataloader import DataLoader
 
-from mingpt.experiment import build_config, setup, create_model_and_trainer
+from mingpt.model import GPT
+from mingpt.trainer import Trainer
 from mingpt.utils import CfgNode as CN
+from mingpt.experiment import setup_experiment
 
 # -----------------------------------------------------------------------------
 
 def get_config():
-    return build_config(
-        work_dir='./out/chargpt',
-        data_config=CharDataset.get_default_config(),
-        model_type='gpt-mini',
-        learning_rate=5e-4,
-    )
+
+    C = CN()
+
+    # system
+    C.system = CN()
+    C.system.seed = 3407
+    C.system.work_dir = './out'
+    C.system.project = 'chargpt'
+
+    # data
+    C.data = CharDataset.get_default_config()
+
+    # model
+    C.model = GPT.get_default_config()
+    C.model.model_type = 'gpt-mini'
+
+    # trainer
+    C.trainer = Trainer.get_default_config()
+    C.trainer.learning_rate = 5e-4 # the model we're using is so small that we can go a bit faster
+
+    return C
 
 # -----------------------------------------------------------------------------
 
@@ -69,13 +84,20 @@ class CharDataset(Dataset):
 
 if __name__ == '__main__':
 
-    config = get_config()
-    setup(config)
+    config, run_paths = setup_experiment(get_config)
+    print(config)
 
-    text = open('input.txt', 'r').read()
+    # construct the training dataset
+    text = open('input.txt', 'r').read() # don't worry we won't run out of file handles
     train_dataset = CharDataset(config.data, text)
 
-    model, trainer = create_model_and_trainer(config, train_dataset)
+    # construct the model
+    config.model.vocab_size = train_dataset.get_vocab_size()
+    config.model.block_size = train_dataset.get_block_size()
+    model = GPT(config.model)
+
+    # construct the trainer object
+    trainer = Trainer(config.trainer, model, train_dataset)
 
     # iteration callback
     def batch_end_callback(trainer):
@@ -93,10 +115,12 @@ if __name__ == '__main__':
                 y = model.generate(x, 500, temperature=1.0, do_sample=True, top_k=10)[0]
                 completion = ''.join([train_dataset.itos[int(i)] for i in y])
                 print(completion)
+                # save samples
+                with open(run_paths.sample_file(iter_num=trainer.iter_num), 'w') as f:
+                    f.write(completion)
             # save the latest model
             print("saving model")
-            ckpt_path = os.path.join(config.system.work_dir, "model.pt")
-            torch.save(model.state_dict(), ckpt_path)
+            torch.save(model.state_dict(), run_paths.model_ckpt)
             # revert model to training mode
             model.train()
 

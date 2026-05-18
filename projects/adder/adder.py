@@ -2,25 +2,39 @@
 Trains a GPT to add n-digit numbers.
 """
 
-import os
-import json
-
 import torch
 from torch.utils.data import Dataset
 from torch.utils.data.dataloader import DataLoader
 
-from mingpt.experiment import build_config, setup, create_model_and_trainer
+from mingpt.model import GPT
+from mingpt.trainer import Trainer
 from mingpt.utils import CfgNode as CN
+from mingpt.experiment import setup_experiment
 
 # -----------------------------------------------------------------------------
 
 def get_config():
-    return build_config(
-        work_dir='./out/adder',
-        data_config=AdditionDataset.get_default_config(),
-        model_type='gpt-nano',
-        learning_rate=5e-4,
-    )
+
+    C = CN()
+
+    # system
+    C.system = CN()
+    C.system.seed = 3407
+    C.system.work_dir = './out'
+    C.system.project = 'adder'
+
+    # data
+    C.data = AdditionDataset.get_default_config()
+
+    # model
+    C.model = GPT.get_default_config()
+    C.model.model_type = 'gpt-nano'
+
+    # trainer
+    C.trainer = Trainer.get_default_config()
+    C.trainer.learning_rate = 5e-4 # the model we're using is so small that we can go a bit faster
+
+    return C
 
 # -----------------------------------------------------------------------------
 
@@ -106,13 +120,20 @@ class AdditionDataset(Dataset):
 
 if __name__ == '__main__':
 
-    config = get_config()
-    setup(config)
+    config, run_paths = setup_experiment(get_config)
+    print(config)
 
+    # construct train and test datasets
     train_dataset = AdditionDataset(config.data, split='train')
     test_dataset  = AdditionDataset(config.data, split='test')
 
-    model, trainer = create_model_and_trainer(config, train_dataset, test_dataset)
+    # construct the model
+    config.model.vocab_size = train_dataset.get_vocab_size()
+    config.model.block_size = train_dataset.get_block_size()
+    model = GPT(config.model)
+
+    # construct the trainer object
+    trainer = Trainer(config.trainer, model, train_dataset)
 
     # helper function for the evaluation of a model
     def eval_split(trainer, split, max_batches=None):
@@ -169,8 +190,7 @@ if __name__ == '__main__':
             if score > top_score:
                 top_score = score
                 print(f"saving model with new top score of {score}")
-                ckpt_path = os.path.join(config.system.work_dir, "model.pt")
-                torch.save(model.state_dict(), ckpt_path)
+                torch.save(model.state_dict(), run_paths.model_ckpt)
             # revert model to training mode
             model.train()
 
