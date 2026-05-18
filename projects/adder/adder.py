@@ -13,6 +13,7 @@ from torch.utils.data.dataloader import DataLoader
 from mingpt.model import GPT
 from mingpt.trainer import Trainer
 from mingpt.utils import set_seed, setup_logging, CfgNode as CN
+from mingpt.config import load_config, ConfigError, format_config_error
 
 # -----------------------------------------------------------------------------
 
@@ -122,9 +123,12 @@ class AdditionDataset(Dataset):
 
 if __name__ == '__main__':
 
-    # get default config and overrides from the command line, if any
-    config = get_config()
-    config.merge_from_args(sys.argv[1:])
+    try:
+        config = load_config(get_config, cli_args=sys.argv[1:])
+    except ConfigError as e:
+        print(format_config_error(e), file=sys.stderr)
+        sys.exit(1)
+
     print(config)
     setup_logging(config)
     set_seed(config.system.seed)
@@ -177,7 +181,9 @@ if __name__ == '__main__':
         return rt.sum()
 
     # iteration callback
+    top_score = 0
     def batch_end_callback(trainer):
+        global top_score
 
         if trainer.iter_num % 10 == 0:
             print(f"iter_dt {trainer.iter_dt * 1000:.2f}ms; iter {trainer.iter_num}: train loss {trainer.loss.item():.5f}")
@@ -191,10 +197,11 @@ if __name__ == '__main__':
                 test_score  = eval_split(trainer, 'test',  max_batches=None)
             score = train_score + test_score
             # save the model if this is the best score we've seen so far
-            if trainer.state.update_best_metric(score, higher_is_better=True):
+            if score > top_score:
+                top_score = score
                 print(f"saving model with new top score of {score}")
                 ckpt_path = os.path.join(config.system.work_dir, "model.pt")
-                trainer.save_checkpoint(ckpt_path)
+                torch.save(model.state_dict(), ckpt_path)
             # revert model to training mode
             model.train()
 

@@ -12,6 +12,7 @@ from torch.utils.data.dataloader import DataLoader
 from mingpt.model import GPT
 from mingpt.trainer import Trainer
 from mingpt.utils import set_seed, setup_logging, CfgNode as CN
+from mingpt.config import load_config, ConfigError, format_config_error
 
 # -----------------------------------------------------------------------------
 
@@ -85,9 +86,12 @@ class CharDataset(Dataset):
 
 if __name__ == '__main__':
 
-    # get default config and overrides from the command line, if any
-    config = get_config()
-    config.merge_from_args(sys.argv[1:])
+    try:
+        config = load_config(get_config, cli_args=sys.argv[1:])
+    except ConfigError as e:
+        print(format_config_error(e), file=sys.stderr)
+        sys.exit(1)
+
     print(config)
     setup_logging(config)
     set_seed(config.system.seed)
@@ -120,10 +124,10 @@ if __name__ == '__main__':
                 y = model.generate(x, 500, temperature=1.0, do_sample=True, top_k=10)[0]
                 completion = ''.join([train_dataset.itos[int(i)] for i in y])
                 print(completion)
-            # save the latest model with full training state
+            # save the latest model
             print("saving model")
             ckpt_path = os.path.join(config.system.work_dir, "model.pt")
-            trainer.save_checkpoint(ckpt_path)
+            torch.save(model.state_dict(), ckpt_path)
             # revert model to training mode
             model.train()
 
