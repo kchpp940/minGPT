@@ -1,0 +1,3 @@
+[console_scripts]
+mingpt-adder = projects.adder.adder:main
+mingpt-chargpt = projects.chargpt.chargpt:main
