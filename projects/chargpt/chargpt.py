@@ -120,10 +120,10 @@ if __name__ == '__main__':
                 y = model.generate(x, 500, temperature=1.0, do_sample=True, top_k=10)[0]
                 completion = ''.join([train_dataset.itos[int(i)] for i in y])
                 print(completion)
-            # save the latest model
+            # save the latest model with full training state
             print("saving model")
             ckpt_path = os.path.join(config.system.work_dir, "model.pt")
-            torch.save(model.state_dict(), ckpt_path)
+            trainer.save_checkpoint(ckpt_path)
             # revert model to training mode
             model.train()
 

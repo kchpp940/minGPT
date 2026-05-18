@@ -177,9 +177,7 @@ if __name__ == '__main__':
         return rt.sum()
 
     # iteration callback
-    top_score = 0
     def batch_end_callback(trainer):
-        global top_score
 
         if trainer.iter_num % 10 == 0:
             print(f"iter_dt {trainer.iter_dt * 1000:.2f}ms; iter {trainer.iter_num}: train loss {trainer.loss.item():.5f}")
@@ -193,11 +191,10 @@ if __name__ == '__main__':
                 test_score  = eval_split(trainer, 'test',  max_batches=None)
             score = train_score + test_score
             # save the model if this is the best score we've seen so far
-            if score > top_score:
-                top_score = score
+            if trainer.state.update_best_metric(score, higher_is_better=True):
                 print(f"saving model with new top score of {score}")
                 ckpt_path = os.path.join(config.system.work_dir, "model.pt")
-                torch.save(model.state_dict(), ckpt_path)
+                trainer.save_checkpoint(ckpt_path)
             # revert model to training mode
             model.train()
 
