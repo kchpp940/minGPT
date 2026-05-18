@@ -12,7 +12,7 @@ from torch.utils.data.dataloader import DataLoader
 
 from mingpt.model import GPT
 from mingpt.trainer import Trainer
-from mingpt.utils import set_seed, setup_logging, CfgNode as CN
+from mingpt.utils import setup_run, CfgNode as CN, get_logger
 
 # -----------------------------------------------------------------------------
 
@@ -120,13 +120,13 @@ class AdditionDataset(Dataset):
 
 # -----------------------------------------------------------------------------
 
-def main():
-    # get default config and overrides from the command line, if any
+if __name__ == '__main__':
+
+    # get default config
     config = get_config()
-    config.merge_from_args(sys.argv[1:])
-    print(config)
-    setup_logging(config)
-    set_seed(config.system.seed)
+
+    # unified entry point: logging + args merge + seed + config summary
+    logger = setup_run(config, project_name="Adder", args=sys.argv[1:])
 
     # construct train and test datasets
     train_dataset = AdditionDataset(config.data, split='train')
@@ -168,20 +168,20 @@ def main():
                 results.append(int(correct[i]))
                 if not correct[i] and mistakes_printed_already < 5: # only print up to 5 mistakes to get a sense
                     mistakes_printed_already += 1
-                    print("GPT claims that %d + %d = %d but gt is %d" % (d1i[i], d2i[i], d3i_pred[i], d3i_gt[i]))
+                    logger.info(f"[Eval] GPT claims that {d1i[i]} + {d2i[i]} = {d3i_pred[i]} but gt is {d3i_gt[i]}")
             if max_batches is not None and b+1 >= max_batches:
                 break
         rt = torch.tensor(results, dtype=torch.float)
-        print("%s final score: %d/%d = %.2f%% correct" % (split, rt.sum(), len(results), 100*rt.mean()))
+        logger.info(f"[Eval] {split} final score: {rt.sum():.0f}/{len(results)} = {100*rt.mean():.2f}% correct")
         return rt.sum()
 
     # iteration callback
     top_score = 0
     def batch_end_callback(trainer):
-        nonlocal top_score
+        global top_score
 
         if trainer.iter_num % 10 == 0:
-            print(f"iter_dt {trainer.iter_dt * 1000:.2f}ms; iter {trainer.iter_num}: train loss {trainer.loss.item():.5f}")
+            logger.info(f"[Train] iter_dt {trainer.iter_dt * 1000:.2f}ms; iter {trainer.iter_num}: train loss {trainer.loss.item():.5f}")
 
         if trainer.iter_num % 500 == 0:
             # evaluate both the train and test score
@@ -194,7 +194,7 @@ def main():
             # save the model if this is the best score we've seen so far
             if score > top_score:
                 top_score = score
-                print(f"saving model with new top score of {score}")
+                logger.info(f"[Checkpoint] Saving model with new top score of {score}")
                 ckpt_path = os.path.join(config.system.work_dir, "model.pt")
                 torch.save(model.state_dict(), ckpt_path)
             # revert model to training mode
@@ -204,6 +204,3 @@ def main():
 
     # run the optimization
     trainer.run()
-
-if __name__ == '__main__':
-    main()

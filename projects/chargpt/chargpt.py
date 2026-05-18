@@ -11,7 +11,7 @@ from torch.utils.data.dataloader import DataLoader
 
 from mingpt.model import GPT
 from mingpt.trainer import Trainer
-from mingpt.utils import set_seed, setup_logging, CfgNode as CN
+from mingpt.utils import setup_run, CfgNode as CN, get_logger
 
 # -----------------------------------------------------------------------------
 
@@ -52,10 +52,11 @@ class CharDataset(Dataset):
 
     def __init__(self, config, data):
         self.config = config
+        self.logger = get_logger()
 
         chars = sorted(list(set(data)))
         data_size, vocab_size = len(data), len(chars)
-        print('data has %d characters, %d unique.' % (data_size, vocab_size))
+        self.logger.info(f"[Data] Dataset has {data_size} characters, {vocab_size} unique.")
 
         self.stoi = { ch:i for i,ch in enumerate(chars) }
         self.itos = { i:ch for i,ch in enumerate(chars) }
@@ -83,13 +84,13 @@ class CharDataset(Dataset):
 
 # -----------------------------------------------------------------------------
 
-def main():
-    # get default config and overrides from the command line, if any
+if __name__ == '__main__':
+
+    # get default config
     config = get_config()
-    config.merge_from_args(sys.argv[1:])
-    print(config)
-    setup_logging(config)
-    set_seed(config.system.seed)
+
+    # unified entry point: logging + args merge + seed + config summary
+    logger = setup_run(config, project_name="CharGPT", args=sys.argv[1:])
 
     # construct the training dataset
     text = open('input.txt', 'r').read() # don't worry we won't run out of file handles
@@ -107,7 +108,7 @@ def main():
     def batch_end_callback(trainer):
 
         if trainer.iter_num % 10 == 0:
-            print(f"iter_dt {trainer.iter_dt * 1000:.2f}ms; iter {trainer.iter_num}: train loss {trainer.loss.item():.5f}")
+            logger.info(f"[Train] iter_dt {trainer.iter_dt * 1000:.2f}ms; iter {trainer.iter_num}: train loss {trainer.loss.item():.5f}")
 
         if trainer.iter_num % 500 == 0:
             # evaluate both the train and test score
@@ -118,9 +119,9 @@ def main():
                 x = torch.tensor([train_dataset.stoi[s] for s in context], dtype=torch.long)[None,...].to(trainer.device)
                 y = model.generate(x, 500, temperature=1.0, do_sample=True, top_k=10)[0]
                 completion = ''.join([train_dataset.itos[int(i)] for i in y])
-                print(completion)
+                logger.info(f"[Sample] Generated text:\n{completion}")
             # save the latest model
-            print("saving model")
+            logger.info("[Checkpoint] Saving model checkpoint")
             ckpt_path = os.path.join(config.system.work_dir, "model.pt")
             torch.save(model.state_dict(), ckpt_path)
             # revert model to training mode
@@ -130,6 +131,3 @@ def main():
 
     # run the optimization
     trainer.run()
-
-if __name__ == '__main__':
-    main()

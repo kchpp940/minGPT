@@ -1,0 +1,1 @@
+projects/adder/adder.py --system.work_dir=./out/adder_test --trainer.max_iters=3

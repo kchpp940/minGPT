@@ -14,7 +14,7 @@ import torch
 import torch.nn as nn
 from torch.nn import functional as F
 
-from mingpt.utils import CfgNode as CN
+from mingpt.utils import CfgNode as CN, get_logger
 
 # -----------------------------------------------------------------------------
 
@@ -158,7 +158,8 @@ class GPT(nn.Module):
 
         # report number of parameters (note we don't count the decoder parameters in lm_head)
         n_params = sum(p.numel() for p in self.transformer.parameters())
-        print("number of parameters: %.2fM" % (n_params/1e6,))
+        logger = get_logger()
+        logger.info(f"[Model] Transformer parameters: {n_params/1e6:.2f}M")
 
     def _init_weights(self, module):
         if isinstance(module, nn.Linear):

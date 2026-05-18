@@ -1,13 +1,13 @@
 {
     "system": {
-        "seed": 42,
-        "work_dir": "./out/adder"
+        "seed": 3407,
+        "work_dir": "./out/chargpt"
     },
     "data": {
-        "ndigit": 2
+        "block_size": 128
     },
     "model": {
-        "model_type": "gpt-nano",
+        "model_type": "gpt-mini",
         "n_layer": null,
         "n_head": null,
         "n_embd": null,
@@ -20,7 +20,7 @@
     "trainer": {
         "device": "auto",
         "num_workers": 4,
-        "max_iters": 1,
+        "max_iters": null,
         "batch_size": 64,
         "learning_rate": 0.0005,
         "betas": [

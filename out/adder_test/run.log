@@ -1,0 +1,45 @@
+2026-05-18 19:34:47 - INFO - ============================================================
+2026-05-18 19:34:47 - INFO - Adder Run Start - 2026-05-18 19:34:47
+2026-05-18 19:34:47 - INFO - ============================================================
+2026-05-18 19:34:47 - INFO - [Output] Working directory: /Users/pkcha/minGPT/out/adder_test
+2026-05-18 19:34:47 - INFO - [Config] Command line override: system.work_dir = ./out/adder_test
+2026-05-18 19:34:47 - INFO - [Config] Command line override: trainer.max_iters = 3
+2026-05-18 19:34:47 - INFO - ============================================================
+2026-05-18 19:34:47 - INFO - Configuration Summary
+2026-05-18 19:34:47 - INFO - ============================================================
+2026-05-18 19:34:47 - INFO - [System] seed: 3407
+2026-05-18 19:34:47 - INFO - [System] work_dir: /Users/pkcha/minGPT/out/adder_test
+2026-05-18 19:34:47 - INFO - [Model] type: gpt-nano
+2026-05-18 19:34:47 - INFO - [Trainer] batch_size: 64
+2026-05-18 19:34:47 - INFO - [Trainer] learning_rate: 0.0005
+2026-05-18 19:34:47 - INFO - [Trainer] max_iters: 3
+2026-05-18 19:34:47 - INFO - [Trainer] gradient_accumulation_steps: 1
+2026-05-18 19:34:47 - INFO - [Data] config: ndigit: 2
+
+2026-05-18 19:34:47 - INFO - ============================================================
+2026-05-18 19:34:47 - INFO - [System] Random seed set to 3407
+2026-05-18 19:34:47 - INFO - ============================================================
+2026-05-18 19:34:47 - INFO - [Model] Transformer parameters: 0.09M
+2026-05-18 19:34:47 - INFO - [Runtime] device: cpu
+2026-05-18 19:34:47 - INFO - [Model] Total parameters: 86.16K
+2026-05-18 19:34:47 - INFO - [Data] Train dataset size: 9500
+2026-05-18 19:34:47 - INFO - [Trainer] Starting training run...
+2026-05-18 19:34:48 - INFO - [Trainer] Optimizer configured with lr=0.0005
+2026-05-18 19:34:48 - INFO - [Trainer] Gradient accumulation steps: 1
+2026-05-18 19:34:48 - INFO - [Trainer] Training loop ready, starting iterations...
+2026-05-18 19:34:50 - INFO - [Train] iter_dt 0.00ms; iter 0: train loss 2.31454
+2026-05-18 19:34:50 - INFO - [Eval] GPT claims that 99 + 32 = 122 but gt is 131
+2026-05-18 19:34:50 - INFO - [Eval] GPT claims that 56 + 21 = 3 but gt is 77
+2026-05-18 19:34:50 - INFO - [Eval] GPT claims that 55 + 3 = 3 but gt is 58
+2026-05-18 19:34:50 - INFO - [Eval] GPT claims that 38 + 62 = 122 but gt is 100
+2026-05-18 19:34:50 - INFO - [Eval] GPT claims that 99 + 5 = 95 but gt is 104
+2026-05-18 19:34:52 - INFO - [Eval] train final score: 17/9500 = 0.18% correct
+2026-05-18 19:34:52 - INFO - [Eval] GPT claims that 74 + 15 = 5 but gt is 89
+2026-05-18 19:34:52 - INFO - [Eval] GPT claims that 77 + 27 = 8 but gt is 104
+2026-05-18 19:34:52 - INFO - [Eval] GPT claims that 88 + 28 = 3 but gt is 116
+2026-05-18 19:34:52 - INFO - [Eval] GPT claims that 10 + 2 = 22 but gt is 12
+2026-05-18 19:34:52 - INFO - [Eval] GPT claims that 23 + 7 = 0 but gt is 30
+2026-05-18 19:34:52 - INFO - [Eval] test final score: 0/500 = 0.00% correct
+2026-05-18 19:34:52 - INFO - [Checkpoint] Saving model with new top score of 17.0
+2026-05-18 19:34:52 - INFO - [Trainer] Training completed successfully!
+2026-05-18 19:34:52 - INFO - [Trainer] Total iterations: 3

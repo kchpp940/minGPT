@@ -24,25 +24,12 @@ cd minGPT
 pip install -e .
 ```
 
-For additional features, install with optional dependencies:
-
-```
-# BPE encoder support (for GPT-2 tokenization)
-pip install -e ".[bpe]"
-
-# Testing dependencies
-pip install -e ".[test]"
-
-# Full development environment
-pip install -e ".[dev]"
-```
-
 ### Usage
 
 Here's how you'd instantiate a GPT-2 (124M param version):
 
 ```python
-from mingpt import GPT, Trainer
+from mingpt.model import GPT
 model_config = GPT.get_default_config()
 model_config.model_type = 'gpt2'
 model_config.vocab_size = 50257 # openai's model vocabulary
@@ -57,31 +44,13 @@ And here's how you'd train it:
 # torch LongTensor of lengths up to 1024, with integers from [0,50257)
 train_dataset = YourDataset()
 
+from mingpt.trainer import Trainer
 train_config = Trainer.get_default_config()
 train_config.learning_rate = 5e-4 # many possible options, see the file
 train_config.max_iters = 1000
 train_config.batch_size = 32
 trainer = Trainer(train_config, model, train_dataset)
 trainer.run()
-```
-
-### Running Examples
-
-After installation, you can run the example projects directly from anywhere using the installed console scripts:
-
-```
-# Train a GPT to add n-digit numbers
-mingpt-adder
-
-# Train a character-level language model (requires input.txt in current directory)
-mingpt-chargpt
-```
-
-Alternatively, you can still run them as modules from the project root:
-
-```
-python -m projects.adder.adder
-python -m projects.chargpt.chargpt
 ```
 
 See `demo.ipynb` for a more concrete example.
