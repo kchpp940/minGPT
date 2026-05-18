@@ -1,0 +1,1 @@
+projects/train.py --project adder --max_iters 1 --seed 42

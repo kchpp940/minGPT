@@ -2,6 +2,12 @@
 Trains a GPT to add n-digit numbers.
 """
 
+import os
+import sys
+import json
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
 import torch
 from torch.utils.data import Dataset
 from torch.utils.data.dataloader import DataLoader
@@ -9,7 +15,7 @@ from torch.utils.data.dataloader import DataLoader
 from mingpt.model import GPT
 from mingpt.trainer import Trainer
 from mingpt.utils import CfgNode as CN
-from mingpt.experiment import setup_experiment
+from mingpt.cli import run_with_common_cli
 
 # -----------------------------------------------------------------------------
 
@@ -20,8 +26,7 @@ def get_config():
     # system
     C.system = CN()
     C.system.seed = 3407
-    C.system.work_dir = './out'
-    C.system.project = 'adder'
+    C.system.work_dir = './out/adder'
 
     # data
     C.data = AdditionDataset.get_default_config()
@@ -118,24 +123,16 @@ class AdditionDataset(Dataset):
 
 # -----------------------------------------------------------------------------
 
-if __name__ == '__main__':
-
-    config, run_paths = setup_experiment(get_config)
-    print(config)
-
-    # construct train and test datasets
+def run_training(config):
     train_dataset = AdditionDataset(config.data, split='train')
     test_dataset  = AdditionDataset(config.data, split='test')
 
-    # construct the model
     config.model.vocab_size = train_dataset.get_vocab_size()
     config.model.block_size = train_dataset.get_block_size()
     model = GPT(config.model)
 
-    # construct the trainer object
     trainer = Trainer(config.trainer, model, train_dataset)
 
-    # helper function for the evaluation of a model
     def eval_split(trainer, split, max_batches=None):
         dataset = {'train':train_dataset, 'test':test_dataset}[split]
         ndigit = config.data.ndigit
@@ -145,23 +142,18 @@ if __name__ == '__main__':
         loader = DataLoader(dataset, batch_size=100, num_workers=0, drop_last=False)
         for b, (x, y) in enumerate(loader):
             x = x.to(trainer.device)
-            # isolate the first two digits of the input sequence alone
             d1d2 = x[:, :ndigit*2]
-            # let the model sample the rest of the sequence
-            d1d2d3 = model.generate(d1d2, ndigit+1, do_sample=False) # using greedy argmax, not sampling
-            # isolate the last digit of the sampled sequence
+            d1d2d3 = model.generate(d1d2, ndigit+1, do_sample=False)
             d3 = d1d2d3[:, -(ndigit+1):]
-            d3 = d3.flip(1) # reverse the digits to their "normal" order
-            # decode the integers from individual digits
+            d3 = d3.flip(1)
             d1i = (d1d2[:,:ndigit] * factors[:,1:]).sum(1)
             d2i = (d1d2[:,ndigit:ndigit*2] * factors[:,1:]).sum(1)
             d3i_pred = (d3 * factors).sum(1)
-            d3i_gt = d1i + d2i # manually calculate the ground truth
-            # evaluate the correctness of the results in this batch
-            correct = (d3i_pred == d3i_gt).cpu() # Software 1.0 vs. Software 2.0 fight RIGHT on this line haha
+            d3i_gt = d1i + d2i
+            correct = (d3i_pred == d3i_gt).cpu()
             for i in range(x.size(0)):
                 results.append(int(correct[i]))
-                if not correct[i] and mistakes_printed_already < 5: # only print up to 5 mistakes to get a sense
+                if not correct[i] and mistakes_printed_already < 5:
                     mistakes_printed_already += 1
                     print("GPT claims that %d + %d = %d but gt is %d" % (d1i[i], d2i[i], d3i_pred[i], d3i_gt[i]))
             if max_batches is not None and b+1 >= max_batches:
@@ -170,31 +162,31 @@ if __name__ == '__main__':
         print("%s final score: %d/%d = %.2f%% correct" % (split, rt.sum(), len(results), 100*rt.mean()))
         return rt.sum()
 
-    # iteration callback
     top_score = 0
     def batch_end_callback(trainer):
-        global top_score
+        nonlocal top_score
 
         if trainer.iter_num % 10 == 0:
             print(f"iter_dt {trainer.iter_dt * 1000:.2f}ms; iter {trainer.iter_num}: train loss {trainer.loss.item():.5f}")
 
         if trainer.iter_num % 500 == 0:
-            # evaluate both the train and test score
-            train_max_batches = {1: None, 2: None, 3: 5}[config.data.ndigit] # if ndigit=2 we can afford the whole train set, ow no
+            train_max_batches = {1: None, 2: None, 3: 5}[config.data.ndigit]
             model.eval()
             with torch.no_grad():
                 train_score = eval_split(trainer, 'train', max_batches=train_max_batches)
                 test_score  = eval_split(trainer, 'test',  max_batches=None)
             score = train_score + test_score
-            # save the model if this is the best score we've seen so far
             if score > top_score:
                 top_score = score
                 print(f"saving model with new top score of {score}")
-                torch.save(model.state_dict(), run_paths.model_ckpt)
-            # revert model to training mode
+                ckpt_path = os.path.join(config.system.work_dir, "model.pt")
+                torch.save(model.state_dict(), ckpt_path)
             model.train()
 
     trainer.set_callback('on_batch_end', batch_end_callback)
-
-    # run the optimization
     trainer.run()
+
+# -----------------------------------------------------------------------------
+
+if __name__ == '__main__':
+    run_with_common_cli(get_config, run_training, description='Train GPT for n-digit addition')
