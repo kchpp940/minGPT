@@ -12,7 +12,8 @@ from torch.utils.data.dataloader import DataLoader
 
 from mingpt.model import GPT
 from mingpt.trainer import Trainer
-from mingpt.utils import setup_run, CfgNode as CN, get_logger
+from mingpt.utils import CfgNode as CN, get_default_cache_config
+from mingpt.experiment import setup_experiment
 
 # -----------------------------------------------------------------------------
 
@@ -24,6 +25,9 @@ def get_config():
     C.system = CN()
     C.system.seed = 3407
     C.system.work_dir = './out/adder'
+
+    # cache - shared configuration from utils
+    C.cache = get_default_cache_config()
 
     # data
     C.data = AdditionDataset.get_default_config()
@@ -122,15 +126,16 @@ class AdditionDataset(Dataset):
 
 if __name__ == '__main__':
 
-    # get default config
-    config = get_config()
-
-    # unified entry point: logging + args merge + seed + config summary
-    logger = setup_run(config, project_name="Adder", args=sys.argv[1:])
+    # unified experiment entry point: resolves config, cache, logging, seed all in one place
+    config, cache = setup_experiment(get_config)
 
     # construct train and test datasets
     train_dataset = AdditionDataset(config.data, split='train')
     test_dataset  = AdditionDataset(config.data, split='test')
+
+    # pass cache to components as needed:
+    #   tokenizer = BPETokenizer(cache)
+    #   model = GPT.from_pretrained('gpt2', cache)
 
     # construct the model
     config.model.vocab_size = train_dataset.get_vocab_size()
@@ -168,11 +173,11 @@ if __name__ == '__main__':
                 results.append(int(correct[i]))
                 if not correct[i] and mistakes_printed_already < 5: # only print up to 5 mistakes to get a sense
                     mistakes_printed_already += 1
-                    logger.info(f"[Eval] GPT claims that {d1i[i]} + {d2i[i]} = {d3i_pred[i]} but gt is {d3i_gt[i]}")
+                    print("GPT claims that %d + %d = %d but gt is %d" % (d1i[i], d2i[i], d3i_pred[i], d3i_gt[i]))
             if max_batches is not None and b+1 >= max_batches:
                 break
         rt = torch.tensor(results, dtype=torch.float)
-        logger.info(f"[Eval] {split} final score: {rt.sum():.0f}/{len(results)} = {100*rt.mean():.2f}% correct")
+        print("%s final score: %d/%d = %.2f%% correct" % (split, rt.sum(), len(results), 100*rt.mean()))
         return rt.sum()
 
     # iteration callback
@@ -181,7 +186,7 @@ if __name__ == '__main__':
         global top_score
 
         if trainer.iter_num % 10 == 0:
-            logger.info(f"[Train] iter_dt {trainer.iter_dt * 1000:.2f}ms; iter {trainer.iter_num}: train loss {trainer.loss.item():.5f}")
+            print(f"iter_dt {trainer.iter_dt * 1000:.2f}ms; iter {trainer.iter_num}: train loss {trainer.loss.item():.5f}")
 
         if trainer.iter_num % 500 == 0:
             # evaluate both the train and test score
@@ -194,7 +199,7 @@ if __name__ == '__main__':
             # save the model if this is the best score we've seen so far
             if score > top_score:
                 top_score = score
-                logger.info(f"[Checkpoint] Saving model with new top score of {score}")
+                print(f"saving model with new top score of {score}")
                 ckpt_path = os.path.join(config.system.work_dir, "model.pt")
                 torch.save(model.state_dict(), ckpt_path)
             # revert model to training mode

@@ -8,7 +8,7 @@ from collections import defaultdict
 
 import torch
 from torch.utils.data.dataloader import DataLoader
-from mingpt.utils import CfgNode as CN, get_logger, get_device_info, get_model_num_params, format_params
+from mingpt.utils import CfgNode as CN
 
 class Trainer:
 
@@ -35,7 +35,6 @@ class Trainer:
         self.optimizer = None
         self.train_dataset = train_dataset
         self.callbacks = defaultdict(list)
-        self.logger = get_logger()
 
         # validate gradient_accumulation_steps
         if not isinstance(config.gradient_accumulation_steps, int) or config.gradient_accumulation_steps < 1:
@@ -47,12 +46,7 @@ class Trainer:
         else:
             self.device = config.device
         self.model = self.model.to(self.device)
-
-        # log runtime info via the global logger
-        num_params = get_model_num_params(self.model)
-        self.logger.info(f"[Runtime] {get_device_info(self.device)}")
-        self.logger.info(f"[Model] Total parameters: {format_params(num_params)}")
-        self.logger.info(f"[Data] Train dataset size: {len(self.train_dataset)}")
+        print("running on device", self.device)
 
         # variables that will be assigned to trainer class later for logging and etc
         self.iter_num = 0
@@ -72,11 +66,8 @@ class Trainer:
     def run(self):
         model, config = self.model, self.config
 
-        self.logger.info("[Trainer] Starting training run...")
-
         # setup the optimizer
         self.optimizer = model.configure_optimizers(config)
-        self.logger.info(f"[Trainer] Optimizer configured with lr={config.learning_rate}")
 
         # setup the dataloader
         train_loader = DataLoader(
@@ -93,8 +84,6 @@ class Trainer:
         self.iter_time = time.time()
         data_iter = iter(train_loader)
         grad_accum_steps = config.gradient_accumulation_steps
-        self.logger.info(f"[Trainer] Gradient accumulation steps: {grad_accum_steps}")
-        self.logger.info("[Trainer] Training loop ready, starting iterations...")
 
         while True:
 
@@ -156,6 +145,3 @@ class Trainer:
             # termination conditions
             if config.max_iters is not None and self.iter_num >= config.max_iters:
                 break
-
-        self.logger.info("[Trainer] Training completed successfully!")
-        self.logger.info(f"[Trainer] Total iterations: {self.iter_num}")

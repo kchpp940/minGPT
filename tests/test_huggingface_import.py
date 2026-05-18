@@ -7,6 +7,7 @@ import torch
 from transformers import GPT2Tokenizer, GPT2LMHeadModel
 from mingpt.model import GPT
 from mingpt.bpe import BPETokenizer
+from mingpt.utils import Cache, default_cache_dir, default_offline
 # -----------------------------------------------------------------------------
 
 class TestHuggingFaceImport(unittest.TestCase):
@@ -16,8 +17,11 @@ class TestHuggingFaceImport(unittest.TestCase):
         device = 'cuda' if torch.cuda.is_available() else 'cpu'
         prompt = "Hello!!!!!!!!!? 🤗, my dog is a little"
 
+        # create Cache instance - config is the single source of truth
+        cache = Cache(cache_dir=default_cache_dir(), offline=default_offline())
+
         # create a minGPT and a huggingface/transformers model
-        model = GPT.from_pretrained(model_type)
+        model = GPT.from_pretrained(model_type, cache)
         model_hf = GPT2LMHeadModel.from_pretrained(model_type) # init a HF model too
 
         # ship both to device
@@ -30,7 +34,7 @@ class TestHuggingFaceImport(unittest.TestCase):
 
         # tokenize input prompt
         # ... with mingpt
-        tokenizer = BPETokenizer()
+        tokenizer = BPETokenizer(cache)
         x1 = tokenizer(prompt).to(device)
         # ... with huggingface/transformers
         tokenizer_hf = GPT2Tokenizer.from_pretrained(model_type)

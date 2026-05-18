@@ -11,9 +11,17 @@ going on.
 import os
 import json
 import regex as re
-import requests
 
 import torch
+
+from mingpt.utils import Cache, ResourceError
+
+# -----------------------------------------------------------------------------
+
+BPE_RESOURCES = {
+    'encoder.json': 'https://openaipublic.blob.core.windows.net/gpt-2/models/124M/encoder.json',
+    'vocab.bpe': 'https://openaipublic.blob.core.windows.net/gpt-2/models/124M/vocab.bpe',
+}
 
 # -----------------------------------------------------------------------------
 
@@ -213,36 +221,27 @@ class Encoder:
         text = tokens_bytes.decode('utf-8', errors='replace')
         return text
 
-def get_file(local_file, remote_file):
-    """ downloads remote_file to local_file if necessary """
-    if not os.path.isfile(local_file):
-        print(f"downloading {remote_file} to {local_file}")
-        response = requests.get(remote_file)
-        open(local_file, "wb").write(response.content)
-
-def get_encoder():
+def get_encoder(cache):
     """
     Returns an instance of the GPT BPE Encoder/Decoder
     and handles caching of "database" files.
-    """
-    home_dir = os.path.expanduser('~')
-    cache_dir = os.path.join(home_dir, '.cache', 'mingpt')
-    os.makedirs(cache_dir, exist_ok=True)
 
+    Args:
+        cache: A resolved Cache instance with cache_dir and offline settings
+
+    Raises:
+        ResourceError: If required files are missing and cannot be downloaded
+    """
     # load encoder.json that has the raw mappings from token -> bpe index
-    encoder_local_file = os.path.join(cache_dir, 'encoder.json')
-    encoder_remote_file = 'https://openaipublic.blob.core.windows.net/gpt-2/models/124M/encoder.json'
-    get_file(encoder_local_file, encoder_remote_file)
-    with open(encoder_local_file, 'r') as f:
+    encoder_path = cache.require('encoder.json', url=BPE_RESOURCES['encoder.json'])
+    with open(encoder_path, 'r') as f:
         encoder = json.load(f)
     assert len(encoder) == 50257 # 256 individual byte tokens, 50,000 merged tokens, and 1 special <|endoftext|> token
 
     # load vocab.bpe that contains the bpe merges, i.e. the bpe tree structure
     # in the form tuples (a, b), that indicate that (a, b) is to be merged to one token ab
-    vocab_local_file = os.path.join(cache_dir, 'vocab.bpe')
-    vocab_remote_file = 'https://openaipublic.blob.core.windows.net/gpt-2/models/124M/vocab.bpe'
-    get_file(vocab_local_file, vocab_remote_file)
-    with open(vocab_local_file, 'r', encoding="utf-8") as f:
+    vocab_path = cache.require('vocab.bpe', url=BPE_RESOURCES['vocab.bpe'])
+    with open(vocab_path, 'r', encoding="utf-8") as f:
         bpe_data = f.read()
     # light postprocessing: strip the version on first line and the last line is a blank
     bpe_merges = [tuple(merge_str.split()) for merge_str in bpe_data.split('\n')[1:-1]]
@@ -257,8 +256,12 @@ def get_encoder():
 class BPETokenizer:
     """ PyTorch-aware class that wraps the Encoder above """
 
-    def __init__(self):
-        self.encoder = get_encoder()
+    def __init__(self, cache):
+        """
+        Args:
+            cache: A resolved Cache instance with cache_dir and offline settings
+        """
+        self.encoder = get_encoder(cache)
 
     def __call__(self, text, return_tensors='pt'):
         # PyTorch only; here because we want to match huggingface/transformers interface

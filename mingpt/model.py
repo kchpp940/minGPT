@@ -14,7 +14,7 @@ import torch
 import torch.nn as nn
 from torch.nn import functional as F
 
-from mingpt.utils import CfgNode as CN, get_logger
+from mingpt.utils import CfgNode as CN, Cache, ResourceError
 
 # -----------------------------------------------------------------------------
 
@@ -158,8 +158,7 @@ class GPT(nn.Module):
 
         # report number of parameters (note we don't count the decoder parameters in lm_head)
         n_params = sum(p.numel() for p in self.transformer.parameters())
-        logger = get_logger()
-        logger.info(f"[Model] Transformer parameters: {n_params/1e6:.2f}M")
+        print("number of parameters: %.2fM" % (n_params/1e6,))
 
     def _init_weights(self, module):
         if isinstance(module, nn.Linear):
@@ -173,10 +172,17 @@ class GPT(nn.Module):
             torch.nn.init.ones_(module.weight)
 
     @classmethod
-    def from_pretrained(cls, model_type):
+    def from_pretrained(cls, model_type, cache):
         """
         Initialize a pretrained GPT model by copying over the weights
         from a huggingface/transformers checkpoint.
+
+        Args:
+            model_type: One of {'gpt2', 'gpt2-medium', 'gpt2-large', 'gpt2-xl'}
+            cache: A resolved Cache instance with cache_dir and offline settings
+
+        Raises:
+            ResourceError: If model weights are missing and cannot be downloaded
         """
         assert model_type in {'gpt2', 'gpt2-medium', 'gpt2-large', 'gpt2-xl'}
         from transformers import GPT2LMHeadModel
@@ -189,8 +195,21 @@ class GPT(nn.Module):
         model = GPT(config)
         sd = model.state_dict()
 
-        # init a huggingface/transformers model
-        model_hf = GPT2LMHeadModel.from_pretrained(model_type)
+        # init a huggingface/transformers model with cache configuration
+        try:
+            model_hf = GPT2LMHeadModel.from_pretrained(
+                model_type,
+                cache_dir=cache.cache_dir,
+                local_files_only=cache.offline
+            )
+        except Exception as e:
+            raise ResourceError(
+                f"Failed to load HuggingFace model '{model_type}': {e}\n"
+                f"Cache directory: {cache.cache_dir}\n"
+                f"Offline mode: {cache.offline}\n"
+                f"To fix: check your network connection or ensure the model is cached locally."
+            ) from e
+
         sd_hf = model_hf.state_dict()
 
         # copy while ensuring all of the parameters are aligned and match in names and shapes
