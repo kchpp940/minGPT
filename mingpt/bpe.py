@@ -213,14 +213,6 @@ class Encoder:
         text = tokens_bytes.decode('utf-8', errors='replace')
         return text
 
-    def encode_batch(self, texts):
-        """ list of strings goes in, list of list of integers comes out """
-        return [self.encode(text) for text in texts]
-
-    def decode_batch(self, bpe_indices):
-        """ list of list of integers comes in, list of strings comes out """
-        return [self.decode(ids) for ids in bpe_indices]
-
 def get_file(local_file, remote_file):
     """ downloads remote_file to local_file if necessary """
     if not os.path.isfile(local_file):
@@ -269,74 +261,22 @@ class BPETokenizer:
         self.encoder = get_encoder()
 
     def __call__(self, text, return_tensors='pt'):
-        """
-        Tokenize a single string into a PyTorch tensor.
-        Args:
-            text: str
-            return_tensors: only 'pt' supported
-        Returns:
-            input_ids: (1, seq_len) tensor
-        """
+        # PyTorch only; here because we want to match huggingface/transformers interface
         assert return_tensors == 'pt'
+        # single string input for now, in the future potentially a list of strings
         assert isinstance(text, str)
-        ids = self.encoder.encode(text)
-        return torch.tensor([ids], dtype=torch.long)
-
-    def encode_batch(self, texts, pad_token_id, return_attention_mask=False, return_lengths=False):
-        """
-        Tokenize a batch of strings into PyTorch tensors.
-        Args:
-            texts: list of str
-            pad_token_id: int, required - token id used for padding
-            return_attention_mask: if True, return attention mask
-            return_lengths: if True, return sequence lengths
-        Returns:
-            input_ids: (batch_size, max_seq_len) tensor
-            attention_mask: (batch_size, max_seq_len) tensor if return_attention_mask
-            lengths: (batch_size,) tensor if return_lengths
-        """
-        assert isinstance(texts, list)
-        assert all(isinstance(t, str) for t in texts)
-
-        ids_list = self.encoder.encode_batch(texts)
-        max_len = max(len(ids) for ids in ids_list)
-
-        padded_ids = []
-        attention_mask = []
-        lengths = []
-        for ids in ids_list:
-            seq_len = len(ids)
-            lengths.append(seq_len)
-            padded = ids + [pad_token_id] * (max_len - seq_len)
-            padded_ids.append(padded)
-            mask = [1] * seq_len + [0] * (max_len - seq_len)
-            attention_mask.append(mask)
-
-        input_ids = torch.tensor(padded_ids, dtype=torch.long)
-        outputs = (input_ids,)
-        if return_attention_mask:
-            outputs += (torch.tensor(attention_mask, dtype=torch.long),)
-        if return_lengths:
-            outputs += (torch.tensor(lengths, dtype=torch.long),)
-
-        if len(outputs) == 1:
-            return outputs[0]
-        return outputs
+        # encode and create a "batch dimension" of 1
+        idx = [self.encoder.encode(text)]
+        # wrap into PyTorch tensor
+        out = torch.tensor(idx, dtype=torch.long)
+        return out
 
     def decode(self, idx):
-        """
-        Decode token ids into text.
-        Args:
-            idx: 1D tensor (single sequence) or 2D tensor (batch of sequences)
-        Returns:
-            str or list of str
-        """
-        if idx.ndim == 1:
-            return self.encoder.decode(idx.tolist())
-        elif idx.ndim == 2:
-            return self.encoder.decode_batch(idx.tolist())
-        else:
-            raise ValueError("idx must be 1D or 2D tensor")
+        # ensure a simple 1D tensor for now
+        assert idx.ndim == 1
+        # decode indices to text
+        text = self.encoder.decode(idx.tolist())
+        return text
 
 
 if __name__ == '__main__':
